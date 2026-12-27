@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#fff3d7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>好友试玩</title><link id="fav" rel="icon" href="data:,">
+<style id="intro">
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(#d597552f 1px,transparent 1.3px) 0 0/8px 8px,#fff2d4;color:#30221a;font:16px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+#wait{display:grid;min-height:100vh;min-height:100svh;place-items:center;padding:20px}
+#ticket{padding:20px 22px 24px;width:min(360px,100%);border:2px solid;border-radius:20px;box-shadow:4px 5px #30221a;background:#fff9e8}
+#tag{font-size:14px;padding:4px 10px;border:2px solid #30221a;border-radius:7px;display:inline-block;background:#ffd052;font-weight:bold;transform:rotate(-3deg)}
+h1{font-size:23px;line-height:1.4;margin:18px 0 8px}
+p{margin:0;color:#654735}#track{margin-top:18px;height:14px;background:#f7dda7;border:2px solid;border-radius:10px;overflow:hidden}
+#fill{width:5%;height:100%;border-radius:10px;background:#13736a;transition:width .2s}
+#try{cursor:pointer;width:100%;margin-top:16px;color:#30221a;background:#ff7354;border-radius:13px;font-family:inherit;font-size:17px;font-weight:700;min-height:48px;border:2px solid;box-shadow:2px 3px}
+</style></head><body>
+<div id="wait"><main id="ticket">
+<div id="tag">好友试玩</div>
+<h1 id="title">正在领取工牌…</h1>
+<p id="hint" role="status">第一次打开需要下载一小份资源。</p>
+<div id="track"><div id="fill"></div></div>
+<button id="try" hidden>重新加载</button>
+<noscript>请用支持 JavaScript 的浏览器扫描完整二维码。</noscript>
+</main></div>
+<div id="root"></div><dialog id="modal" aria-labelledby="dialogTitle"></dialog>
+<div id="notice" role="status"></div>
+<script>
+(function(){
+'use strict'
+var get=function(id){return document.getElementById(id)}
+function fail(title,hint,retry){
+ get('title').textContent=title;get('hint').textContent=hint
+ get('track').hidden=true;get('try').hidden=!retry
+ get('try').onclick=function(){location.reload()}
+}
+var match=location.hash.slice(1).match(/^([A-Za-z0-9_-]{43})(?:$|[?&])/)
+if(!match){fail('请扫好友发来的二维码','需要完整的邀请链接才能打开。可以返回聊天，长按原图识别二维码。',false);return}
+if(!window.isSecureContext||!window.crypto||!crypto.subtle||!window.HTMLDialogElement||!HTMLDialogElement.prototype.showModal){
+ fail('请用系统浏览器打开','可点右上角的菜单，选择「在浏览器打开」，或复制整条链接到新版 Safari 或 Chrome。',false);return
+}
+const header='da5df98d2a6137bd08.bin'
+const utf8=new TextDecoder()
+let key
+const progress=n=>{get('fill').style.width=Math.round(n)+'%'}
+async function getFile(name,isMain){
+ const controller=new AbortController()
+ const abort=()=>controller.abort()
+ let t=setTimeout(abort,20000)
+ try{
+  const resp=await fetch(name,{credentials:'omit',signal:controller.signal,referrerPolicy:'no-referrer'})
+  if(!resp.ok)throw new Error('unavailable')
+  const size=Number(resp.headers.get('Content-Length'))
+  let data
+  if(!isMain||!resp.body||!resp.body.getReader){data=new Uint8Array(await resp.arrayBuffer())}
+  else{
+   let bytes=0,pieces=[],reader=resp.body.getReader()
+   while(true){
+    let part=await reader.read()
+    if(part.done)break
+    clearTimeout(t);t=setTimeout(abort,20000)
+    pieces.push(part.value);bytes+=part.value.length
+    progress(Math.min(92,6+86*bytes/(size||1000000)))
+   }
+   data=new Uint8Array(bytes)
+   let pos=0
+   for(const p of pieces){data.set(p,pos);pos+=p.length}
+  }
+  return await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12),additionalData:new TextEncoder().encode(name)},key,data.subarray(12))
+ }finally{clearTimeout(t)}
+}
+async function boot(){
+ const raw=Uint8Array.from(atob(match[1].replace(/-/g,'+').replace(/_/g,'/')+'='),s=>s.charCodeAt(0))
+ key=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt'])
+ const data=await getFile(header,true)
+ const n=new DataView(data).getUint32(0)
+ const body=JSON.parse(utf8.decode(new Uint8Array(data,4,n)))
+ progress(98)
+ const images=Object.create(null),files=body.full,inflight=new Map()
+ const blob=(buffer,type)=>URL.createObjectURL(new Blob([buffer],{type}))
+ for(const [id,spec]of Object.entries(body.media)){
+   const [offset,len,type]=spec
+   images[id]=blob(new Uint8Array(data,4+n+offset,len),type)
+ }
+ // Load original illustrations only as each scene is reached. A small preview is available immediately.
+ function full(id){
+   const file=files[id]
+   if(!file)return Promise.resolve(images[id])
+   if(inflight.has(id))return inflight.get(id)
+   const before=images[id]
+   const promise=getFile(file,false).then(buffer=>{
+      const next=images[id]=blob(buffer,'image/webp')
+      delete files[id]
+      for(const img of document.images)if(img.src===before)img.src=next
+      return next
+   }).catch(()=>before).finally(()=>inflight.delete(id))
+   inflight.set(id,promise)
+   return promise
+ }
+ window.GOOSE_ART=new Proxy(images,{get(o,k){if(typeof k==='string'&&files[k])full(k);return o[k]}})
+ window.__pic=full
+ document.title=body.title
+ get('fav').href=images.icon192
+ const css=document.createElement('style'); css.textContent=body.css; document.head.appendChild(css)
+ const run=document.createElement('script'); run.textContent=body.js
+ document.body.appendChild(run)
+ if(!get('root').children.length)throw new Error('unavailable')
+ run.remove();get('intro').remove();get('wait').remove()
+}
+boot().catch(e=>{
+ if(e.name==='OperationError')fail('邀请链接不完整','请从原图重新扫码。这里没有修改你的进度。',false)
+ else fail('工牌还没领到','网络可能有点忙。请重试，或点右上角的菜单在浏览器打开。',true)
+})
+})();
+</script>
+</body></html>
