@@ -1,4 +1,4 @@
-const entry='d262535b902eb4b0b6.bin',prefix='invite-'+self.registration.scope+'-',name=prefix+entry;
+const entry='133c2cf6fd3d752cc5.bin',prefix='invite-'+self.registration.scope+'-',name=prefix+entry;
 self.oninstall=e=>e.waitUntil(caches.open(name).then(c=>c.addAll([new Request('./',{cache:'reload'}),entry])));
 self.onactivate=e=>e.waitUntil(caches.keys().then(l=>Promise.all(l.filter(k=>k.startsWith(prefix)&&k!==name).map(k=>caches.delete(k)))).then(()=>clients.claim()));
 self.onfetch=e=>{
